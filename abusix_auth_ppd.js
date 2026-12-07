@@ -66,8 +66,20 @@ const COMMAND_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/b
 const MAX_LINE_LENGTH = 64 * 1024;
 
 // Common functions
+
+// The API key is part of every DNS query name, and Node.js puts the query name
+// into DNS error messages. Never write the key to the log: show only its
+// first 4 characters.
+const mask_apikey = (key) => `${String(key).slice(0, 4)}…`;
+
+const redact = (text) => {
+    text = String(text);
+    const key = cfg?.apikey && String(cfg.apikey);
+    return key ? text.split(key).join(mask_apikey(key)) : text;
+}
+
 const debug = (text) => {
-    if (DEBUG) console.error(`DEBUG: ${text}`);
+    if (DEBUG) console.error(`DEBUG: ${redact(text)}`);
 }
 
 exports.ipv6_to_nibble = (ipv6) => {
@@ -143,7 +155,7 @@ if (cluster.isMaster) {
             }
         }
         catch (e) {
-            console.error(`Error: test lookup failed, check your API Key (${e.message})`);
+            console.error(`Error: test lookup failed, check your API Key (${redact(e.message)})`);
             process.exit(1);
         }
 
@@ -233,7 +245,7 @@ const server = net.createServer(async (client) => {
             catch (err) {
                 // Never let a bad request take the worker down; tell Postfix
                 // to carry on instead
-                console.error(`[${request?.instance || null}] error processing request: ${err?.message}`);
+                console.error(`[${request?.instance || null}] error processing request: ${redact(err?.message)}`);
                 if (client.writable) client.write('action=DUNNO\n\n', 'ascii');
             }
         }

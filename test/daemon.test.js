@@ -34,14 +34,14 @@ function canConnect(port) {
     });
 }
 
-async function startDaemon(t, { config = [], env = {} } = {}) {
+async function startDaemon(t, { config = [], env = {}, apikey = 'testkey' } = {}) {
     const port = await freePort();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abusix_auth_ppd-test-'));
     fs.copyFileSync(path.join(ROOT, 'abusix_auth_ppd.js'), path.join(dir, 'abusix_auth_ppd.js'));
     fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
     fs.writeFileSync(path.join(dir, 'abusix_auth_ppd.ini'), [
         `listen_port=${port}`,
-        'apikey=testkey',
+        `apikey=${apikey}`,
         ...config,
     ].join('\n') + '\n');
 
@@ -253,4 +253,58 @@ test('command gets only Postfix attributes and a fixed PATH', async (t) => {
         assert.ok(!(name in env), `${name} must not reach the command`);
     }
     await assertNoWorkerDied(d);
+});
+
+test('debug output never contains the API key', async (t) => {
+    const apikey = 'k3y5ecretABCDEF0123456789';
+    const d = await startDaemon(t, { apikey, config: ['action=reject'], env: { DEBUG: '1', STUB_LISTED_IP: '192.0.2.1', STUB_DNS_SERVFAIL: '1' } });
+    // A listed client (logged DNS result) and one that is not listed, whose
+    // recipient lookup fails with an error naming the query
+    const replies = await policyRequests(d.port, [
+        AUTH_REQUEST,
+        { ...AUTH_REQUEST, client_address: '198.51.100.7', sasl_username: 'other@example.org' },
+    ]);
+    assert.deepStrictEqual(replies, ['action=REJECT\n\n', 'action=DUNNO\n\n']);
+    await assertNoWorkerDied(d);
+    const out = d.output();
+    // The debug lines are there, with the key masked
+    assert.match(out, /DEBUG: dns item=127\.0\.0\.2 lookup=2\.0\.0\.127\.k3y5….authbl\.mail\.abusix\.zone\. result=127\.0\.0\.4/);
+    assert.match(out, /DEBUG: dns item=192\.0\.2\.1 lookup=1\.2\.0\.192\.k3y5….authbl\.mail\.abusix\.zone\. result=127\.0\.0\.2/);
+    assert.match(out, /DEBUG: DNS lookup error: queryA ESERVFAIL [0-9a-f]{40}\.k3y5…\.authbl-rcpt\.mail\.abusix\.zone\./);
+    assert.ok(!out.includes(apikey), `API key found in output:\n${out}`);
+    assert.ok(!out.includes(apikey.slice(4)), 'no part of the key past the first 4 characters may be logged');
+});
+
+test('a failed start-up check does not log the API key', async () => {
+    const apikey = 'k3y5ecretABCDEF0123456789';
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abusix_auth_ppd-test-'));
+    try {
+        fs.copyFileSync(path.join(ROOT, 'abusix_auth_ppd.js'), path.join(dir, 'abusix_auth_ppd.js'));
+        fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
+        fs.writeFileSync(path.join(dir, 'abusix_auth_ppd.ini'), `apikey=${apikey}\n`);
+        // Make the start-up lookup fail with an error that names the query
+        const preload = path.join(dir, 'servfail.js');
+        fs.writeFileSync(preload, `const dns = require('node:dns');
+dns.promises.resolve4 = async (name) => {
+    const err = new Error('queryA ESERVFAIL ' + name);
+    err.code = dns.SERVFAIL;
+    throw err;
+};
+`);
+        const output = await new Promise((resolve) => {
+            const child = spawn(process.execPath, ['--require', preload, path.join(dir, 'abusix_auth_ppd.js')], {
+                env: { ...process.env, DEBUG: '1' },
+                stdio: ['ignore', 'pipe', 'pipe'],
+            });
+            let out = '';
+            child.stdout.on('data', (d) => { out += d; });
+            child.stderr.on('data', (d) => { out += d; });
+            child.on('close', () => resolve(out));
+        });
+        assert.match(output, /Error: test lookup failed, check your API Key \(queryA ESERVFAIL 2\.0\.0\.127\.k3y5…\.authbl\.mail\.abusix\.zone\.\)/);
+        assert.ok(!output.includes(apikey), `API key found in output:\n${output}`);
+    }
+    finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 });

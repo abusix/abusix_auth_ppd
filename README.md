@@ -100,5 +100,7 @@ Run the daemon in the foreground with debug logging by setting `DEBUG=1`:
 DEBUG=1 ./abusix_auth_ppd.js
 ```
 
+The log never contains the full API key: it is masked to its first 4 characters, including in DNS query names. Versions before this change wrote the key into the debug log, so if you ran one of them with `DEBUG=1`, remove those logs or rotate your API key.
+
 ## License
 This software is licensed under the GPLv3, please see the `COPYING` file in the same directory.   Please send any modifications or improvements as a Pull Request.
