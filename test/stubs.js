@@ -6,7 +6,8 @@
 //
 // - DNS: the start-up API key check (127.0.0.2 in authbl) returns 127.0.0.4.
 //   An address listed in STUB_LISTED_IP returns 127.0.0.2; everything else
-//   is not listed.
+//   is not listed. With STUB_DNS_SERVFAIL set, lookups in authbl-rcpt fail
+//   with SERVFAIL, and Node.js puts the query name into the error message.
 // - Redis: an in-memory client with the calls the daemon makes. With
 //   STUB_REDIS_ERROR set, every command fails (as with a Redis error reply).
 
@@ -18,6 +19,11 @@ const listed = (process.env.STUB_LISTED_IP || '').split('.').reverse().join('.')
 dns.promises.resolve4 = async (name) => {
     if (/^2\.0\.0\.127\.[^.]+\.authbl\.mail\.abusix\.zone\.$/.test(name)) return ['127.0.0.4'];
     if (listed && name.startsWith(`${listed}.`) && name.includes('.authbl.mail.abusix.zone.')) return ['127.0.0.2'];
+    if (process.env.STUB_DNS_SERVFAIL && name.endsWith('.authbl-rcpt.mail.abusix.zone.')) {
+        const err = new Error(`queryA ESERVFAIL ${name}`);
+        err.code = dns.SERVFAIL;
+        throw err;
+    }
     const err = new Error(`queryA ENOTFOUND ${name}`);
     err.code = dns.NOTFOUND;
     throw err;
