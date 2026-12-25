@@ -4,7 +4,7 @@
   "description": "Abusix Authentication Postfix Policy Daemon",
   "main": "abusix_auth_ppd.js",
   "scripts": {
-    "test": "node --test test/daemon.test.js"
+    "test": "node --test test/daemon.test.js test/readme.test.js"
   },
   "author": "Steve Freegard <steve.freegard@abusix.com>",
   "license": "GPLv3",

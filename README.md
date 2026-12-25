@@ -10,7 +10,7 @@ Redis Server (any version) (this can be installed on the same host or remote)
 ## Installation from source
 `````
 cd /opt
-git clone https://gitlab.com/abusix-public/abusix_auth_ppd.git
+git clone https://github.com/abusix/abusix_auth_ppd.git
 cd abusix_auth_ppd
 npm install
 # Install the systemd service files
